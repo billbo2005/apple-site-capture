@@ -8,6 +8,8 @@ Sign-in is Project Central Microsoft 365 (Entra app *Apple Site Capture*). No da
 Prepared by Project Central Assurance.
 
 
+**v1.3.0 (9 Dec 2026)** – rooms added in Site Progress (set-up workbook or Amendments) can be put on the tablets. Site Progress gives their rows WTG numbers from WTG-40001 and hands over a file of them (Register, Rooms not on the tablets); on the Outbox page, under Office · Add rows from Site Progress, an office user signed in as themselves chooses that file and the app adds the rooms and rows to the Rooms and WorksToGo lists. Rows and rooms already on the list are left as they are, so the same file can be chosen again safely. Items raised in the app are still numbered from WTG-30001 and never take a number from WTG-40001 up. Not offered on the shared tablet sign-in.
+
 **v1.2.5 (26 Nov 2026)** – every entry now carries a person's name, never a sign-in address alone. The shared tablet still asks who is using it each day; a typed name is tidied ("MATTHEW_STRANGE" becomes "Matthew Strange") and must be a first name and surname. A personal sign-in uses the account's own name, and if the account has none the app asks once on that device. The name can be changed on the Outbox page for any sign-in.
 
 **v1.2.4 (26 Nov 2026)** – when the status of a row with no figure changes (for example it is no longer Not applicable), the app now sends 0% with it. The tracker only takes a status from the app when a figure comes with it, so before this such entries stayed Not applicable on the tracker.

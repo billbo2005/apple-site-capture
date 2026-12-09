@@ -8,7 +8,8 @@ window.APP_CONFIG = {
   roomsList: "Rooms",
   photosList: "Photos",
   newIdsFrom: 30001,                                     // items raised in the app are numbered from WTG-30001 (the tracker's rows, spare ones included, run to WTG-20400)
+  siteProgressFrom: 40001,                               // Site Progress numbers the rooms it adds from WTG-40001; the app never numbers its own items there
   photoToClose: false,                                   // true = a photo is needed before an activity can be closed (as in v1.0)
   sharedSignIns: ["projectappleprogress@projectcentralassurance.com"],   // sign-ins shared by several people: the app asks who is using the tablet each day and puts the name on every entry
-  version: "1.2.5"
+  version: "1.3.0"
 };

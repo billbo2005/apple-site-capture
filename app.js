@@ -194,7 +194,8 @@ const why = e => { const m = String((e && e.message) || e);
 /* ---------------- outbox ---------------- */
 async function queue(op) { op.at = new Date().toISOString(); op.by = byLine(); const qid = await putOne("outbox", op); op.qid = qid; S.outbox.push(op); paintChip(); }
 function nextId() { let m = (C.newIdsFrom || 1) - 1;       // items raised in the app are numbered clear of the tracker's own numbers
-  for (const i of S.items.values()) { const n = /^WTG-(\d+)$/.exec(i.Title || ""); if (n) m = Math.max(m, +n[1]); } return "WTG-" + String(m + 1).padStart(4, "0"); }
+  const top = C.siteProgressFrom || Infinity;               // and below the numbers Site Progress gives (from WTG-40001), which the app never takes
+  for (const i of S.items.values()) { const n = /^WTG-(\d+)$/.exec(i.Title || ""); if (n && +n[1] < top) m = Math.max(m, +n[1]); } return "WTG-" + String(m + 1).padStart(4, "0"); }
 async function uploadPhotos(rowKey, photos) {
   const out = [];
   for (let n = 0; n < photos.length; n++) {
@@ -512,12 +513,58 @@ async function vOutbox() {
     <div style="margin-top:14px" class="grid g2"><button class="big line" id="sy" type="button">Sync now</button><button class="big line" id="so" type="button">Sign out</button></div>
     <div class="office"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="color:var(--navy);font-size:18px">Office · Friday close-out</b><span class="sub">${esc(S.user ? S.user.email : "")}</span></div>
       <p>Exports every activity with its Progress %, status and closure date, under the tracker's column names, for the Friday tracker update.</p>
-      <button class="big amber" id="ex" type="button">Export full list to Excel</button></div>
+      <button class="big amber" id="ex" type="button">Export full list to Excel</button>
+      <div id="addrows" style="margin-top:18px;border-top:1px solid var(--line, #DDE3EA);padding-top:14px"><b style="color:var(--navy);font-size:18px">Office · Add rows from Site Progress</b>
+        <p>Rooms added in Site Progress (set-up or Amendments) are not on the tablets until they have WTG numbers. In Site Progress, Register, Rooms not on the tablets: give the numbers, download the rows, then choose that file here. Rows already on the list are left as they are.</p>
+        ${isShared() ? `<p class="sub">Sign in as yourself to add rows: on this shared sign-in the rows would not say who added them.</p>` : `<input type="file" id="arFile" accept=".json,application/json" style="margin:6px 0"><div id="arOut">${S.arSaid ? `<div class="banner ${S.arSaid.ok ? "ok" : "warn"}"><div>${S.arSaid.html}</div></div>` : ""}</div>`}</div></div>
     <p class="sub" style="text-align:center;margin-top:18px">${S.items.size.toLocaleString("en-GB")} items · ${S.rooms.size} rooms on this phone · v${esc(C.version)}</p>`;
   $("#sy").onclick = () => sync(true);
   $("#so").onclick = () => { if (S.outbox.length && !confirm("There are changes not sent yet. Sign out anyway? They stay on this phone.")) return; signOut(); };
   $("#ex").onclick = exportXlsx;
+  if ($("#arFile")) $("#arFile").onchange = e => planRows(e.target.files[0]);
   if ($("#wc")) $("#wc").onclick = () => { S.whoAsk = true; route(); };
+}
+
+/* ---------------- rows from Site Progress (v1.3.0) ----------------
+   Site Progress gives rooms it holds that the list does not a WTG number from WTG-40001 and hands over a file of those rows.
+   Here they are added to the Rooms and WorksToGo lists with the signed-in person's own access; nothing already on the list is changed. */
+const ROW_RE = /^WTG-\d{4,6}$/;
+async function planRows(file) {
+  const out = $("#arOut"); if (!file) return; S.arSaid = null; out.innerHTML = `<p class="sub">Reading ${esc(file.name)}…</p>`;
+  let J; try { J = JSON.parse(await file.text()); } catch (e) { out.innerHTML = `<div class="banner warn"><div>That is not a Site Progress rows file (it could not be read).</div></div>`; return; }
+  const bad = [];
+  if (!J || J.format !== "pca-site-capture-rows" || !Array.isArray(J.items) || !Array.isArray(J.rooms)) bad.push("It is not a Site Progress rows file. In Site Progress use Register, Rooms not on the tablets, Download the rows for the tablets.");
+  else {
+    const roomT = new Set(J.rooms.map(r => r.Title));
+    J.items.forEach((i, k) => { if (!ROW_RE.test(String(i.Title || "")) || i.RowKey !== i.Title) bad.push(`Row ${k + 1}: its WTG number is missing or not in the usual form.`);
+      else if (!i.LocationID || !(roomT.has(i.LocationID) || S.rooms.has(i.LocationID))) bad.push(`${i.Title}: its room is neither in the file nor on the list.`); });
+    J.rooms.forEach((r, k) => { if (!r.Title || !r.Building || !r.Floor || !r.Room) bad.push(`Room ${k + 1}: building, floor or room is missing.`); });
+  }
+  if (bad.length) { out.innerHTML = `<div class="banner warn"><div><b>Nothing has been added.</b><br>${bad.slice(0, 8).map(esc).join("<br>")}${bad.length > 8 ? `<br>…and ${bad.length - 8} more.` : ""}</div></div>`; return; }
+  const have = new Set([...S.items.values()].map(i => i.Title)), rooms = J.rooms.filter(r => !S.rooms.has(r.Title)), items = J.items.filter(i => !S.items.has(i.RowKey) && !have.has(i.Title));
+  const skipped = J.items.length - items.length, skippedR = J.rooms.length - rooms.length;
+  if (!rooms.length && !items.length) { out.innerHTML = `<div class="banner ok"><div><b>Everything in this file is already on the list.</b> Nothing to add.</div></div>`; return; }
+  out.innerHTML = `<p><b>${rooms.length} room${rooms.length === 1 ? "" : "s"} and ${items.length.toLocaleString("en-GB")} row${items.length === 1 ? "" : "s"} to add</b> from ${esc(J.project || "Site Progress")}, made ${esc(fmtD(J.made))}.${skipped || skippedR ? ` ${skippedR ? skippedR + " room" + (skippedR === 1 ? "" : "s") + " and " : ""}${skipped.toLocaleString("en-GB")} row${skipped === 1 ? "" : "s"} already on the list are left as they are.` : ""}</p>
+    <div class="list">${rooms.slice(0, 40).map(r => `<div class="row"><span class="grow"><span class="nm">${esc(r.Room)}</span><span class="s">${esc(SHORT(r.Building))} · ${esc(r.Floor)} · ${J.items.filter(i => i.LocationID === r.Title).length} activities</span></span></div>`).join("")}</div>
+    <button class="big amber" id="arGo" type="button" style="margin-top:10px">Add ${rooms.length} room${rooms.length === 1 ? "" : "s"} and ${items.length.toLocaleString("en-GB")} row${items.length === 1 ? "" : "s"} to the lists</button><div id="arSay" class="sub" style="margin-top:8px"></div>`;
+  $("#arGo").onclick = () => addRows(rooms, items);
+}
+async function addRows(rooms, items) {
+  const go = $("#arGo"), say = $("#arSay"); if (!navigator.onLine) { say.textContent = "No signal: connect and try again."; return; }
+  go.disabled = true; await siteIds();
+  const clean = (o, keys) => { const f = {}; keys.forEach(k => { const v = o[k]; if (v !== null && v !== undefined && v !== "") f[k] = v; }); return f; };
+  const failed = []; let done = 0; const total = rooms.length + items.length;
+  const show = () => { say.textContent = `Adding… ${done.toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")}`; };
+  for (const r of rooms) { try { await g(`/sites/${site.id}/lists/${site.rooms}/items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: clean(r, ROOMF) }) }); }
+    catch (e) { failed.push(`${r.Room}: ${e.message}`); } done++; show(); }
+  const keys = FIELDS.filter(k => !["LastBy", "LastAt", "PhotoIds", "ClosureDate"].includes(k)), queue = items.slice();
+  const worker = async () => { for (let i; (i = queue.shift());) { try { await g(`/sites/${site.id}/lists/${site.items}/items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields: clean(i, keys) }) }); }
+    catch (e) { failed.push(`${i.Title}: ${e.message}`); } done++; if (done % 10 === 0 || done === total) show(); } };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  const html = failed.length ? `<b>${(total - failed.length).toLocaleString("en-GB")} added; ${failed.length} not added.</b> Choose the same file again to add the rest (what is already there is left alone).<br>${failed.slice(0, 6).map(esc).join("<br>")}`
+    : `<b>All ${total.toLocaleString("en-GB")} added</b> (${rooms.length} room${rooms.length === 1 ? "" : "s"}, ${items.length.toLocaleString("en-GB")} row${items.length === 1 ? "" : "s"}). Every phone and tablet picks them up at its next sync.`;
+  S.arSaid = { ok: !failed.length, html };       // kept so the Outbox still says it after the sync redraws the page
+  say.innerHTML = html; toast(failed.length ? "Some rows were not added" : "Rows added to the lists"); sync(true);
 }
 
 /* ---------------- export ---------------- */
