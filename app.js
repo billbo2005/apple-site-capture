@@ -499,7 +499,7 @@ function vAdd(loc) {
 
 async function vOutbox() {
   setTab("outbox");
-  const sent = (await meta.get("sent")) || [], unsent = (await meta.get("unsent")) || [];
+  const sent = (await meta.get("sent")) || [], unsent = (await meta.get("unsent")) || [], cleared = await meta.get("unsentCleared");
   const hm = iso => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const n = S.outbox.length;
   $("#view").innerHTML = `<h1>Outbox</h1>
@@ -507,7 +507,10 @@ async function vOutbox() {
          : `<div class="banner ok"><div><b>Everything is sent.</b><br>Last checked ${S.lastSync ? fmtD(S.lastSync) + " " + hm(S.lastSync) : "–"}.</div></div>`}
     <div class="lab">Waiting to send</div><div class="list">${S.outbox.slice().reverse().map(o => `<div class="row"><span class="cnt" style="width:52px;text-align:left">${hm(o.at)}</span><span class="grow"><span class="nm">${esc(o.label)}</span><span class="s">${esc(o.detail || o.room || "")}${o.photos && o.photos.length ? ` · ${o.photos.length} photo${o.photos.length > 1 ? "s" : ""}` : ""}${o.err ? `<br><b style="color:var(--warn,#B4531A)">${esc(o.err)}</b>` : ""}</span></span><span class="pend">Waiting</span></div>`).join("") || `<div class="empty">Nothing waiting.</div>`}</div>
     ${unsent.length ? `<div class="lab">Not sent – row no longer on the list (${unsent.length})</div><div class="list">${unsent.slice(0, 60).map(o => `<div class="row"><span class="cnt" style="width:52px;text-align:left">${hm(o.at)}</span><span class="grow"><span class="nm">${esc(o.what)}</span><span class="s">${esc(o.detail || o.room || "")}${o.photos && o.photos.length ? ` · ${o.photos.length} photo${o.photos.length > 1 ? "s" : ""} kept on this phone` : ""} · ${fmtD(o.at)}</span></span><span class="pend" style="background:none">Set aside</span></div>`).join("")}</div>
-      <p class="sub">These changes were made to rows that have since been taken off the list in the office, so there is nowhere to send them. Tell the office if any of them matter.</p>` : ""}
+      ${unsent.length > 60 ? `<p class="sub">Showing the latest 60 of ${unsent.length}. The download has them all.</p>` : ""}
+      <p class="sub">These changes were made to rows that have since been taken off the list in the office, so there is nowhere to send them. Tell the office if any of them matter.</p>
+      <div class="grid g2" style="margin-top:8px"><button class="big line" id="uaDl" type="button">Download this list</button><button class="big line" id="uaClr" type="button">Clear this list</button></div>`
+      : cleared ? `<p class="sub">Set-aside list cleared ${esc(fmtD(cleared.at))} ${hm(cleared.at)} by ${esc(String(cleared.by || "–").replace(/ \(.*\)$/, ""))} (${cleared.n} entr${cleared.n === 1 ? "y" : "ies"}).</p>` : ""}
     <div class="lab">Sent recently</div><div class="list">${sent.slice(0, 10).map(o => `<div class="row"><span class="cnt" style="width:52px;text-align:left">${hm(o.at)}</span><span class="grow"><span class="nm">${esc(o.what)}</span><span class="s">${esc(o.room || "")}</span></span><span style="color:var(--ok);font-weight:700">Sent</span></div>`).join("") || `<div class="empty">Nothing sent from this phone yet.</div>`}</div>
     <div class="where" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><span>${isShared() ? "Using this tablet today" : "Your name on entries"}</span><b id="whon">${esc(whoNow())}</b></div><button class="big line" id="wc" type="button" style="width:auto;padding:10px 16px">Change</button></div>
     <div style="margin-top:14px" class="grid g2"><button class="big line" id="sy" type="button">Sync now</button><button class="big line" id="so" type="button">Sign out</button></div>
@@ -521,6 +524,8 @@ async function vOutbox() {
   $("#sy").onclick = () => sync(true);
   $("#so").onclick = () => { if (S.outbox.length && !confirm("There are changes not sent yet. Sign out anyway? They stay on this phone.")) return; signOut(); };
   $("#ex").onclick = exportXlsx;
+  if ($("#uaDl")) $("#uaDl").onclick = () => unsentXlsx(unsent);
+  if ($("#uaClr")) $("#uaClr").onclick = () => clearUnsent(unsent);
   if ($("#arFile")) $("#arFile").onchange = e => planRows(e.target.files[0]);
   if ($("#wc")) $("#wc").onclick = () => { S.whoAsk = true; route(); };
 }
@@ -586,6 +591,31 @@ async function exportXlsx() {
   const n = new Date(); const stamp = `${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()}`;
   XLSX.writeFile(wb, `Project Apple - Works to Go export - ${stamp}.xlsx`, { compression: true });
   toast(`Exported ${rows.length.toLocaleString("en-GB")} items`);
+}
+
+/* ---------------- set-aside list (v1.3.1) ----------------
+   Changes to rows taken off the list can never be sent. The list can be saved to Excel, then cleared from this phone, with a confirm. */
+async function unsentXlsx(unsent) {
+  await loadXlsx();
+  const H = ["Changed", "Change", "Detail", "Room", "Photos kept on this phone", "Why not sent"];
+  const rows = unsent.map(o => [o.at ? new Date(o.at) : null, o.what || "", o.detail || "", o.room || "", (o.photos || []).length, o.why || "This row is no longer on the list"]);
+  const ws = XLSX.utils.aoa_to_sheet([H, ...rows], { cellDates: true, dateNF: "d mmm yyyy hh:mm" });
+  ws["!cols"] = [18, 44, 30, 22, 12, 34].map(w => ({ wch: w }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Not sent");
+  wb.Props = { Title: "Project Apple – changes not sent", Author: "Project Central Assurance", Company: "Project Central Assurance" };
+  const n = new Date(); XLSX.writeFile(wb, `Project Apple - changes not sent - ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()}.xlsx`, { compression: true });
+  S.unsentSaved = unsent.length;
+  toast(`Saved ${unsent.length} entr${unsent.length === 1 ? "y" : "ies"} to Excel`);
+}
+async function clearUnsent(unsent) {
+  const k = unsent.length, ph = unsent.reduce((a, o) => a + (o.photos || []).length, 0);
+  const ask = `Clear ${k} set-aside entr${k === 1 ? "y" : "ies"} from this phone?\n\nThey cannot be sent: their rows are no longer on the list.`
+    + (ph ? ` The ${ph} photo${ph === 1 ? "" : "s"} kept with them will be removed too.` : "")
+    + (S.unsentSaved === k ? "" : "\n\nYou have not downloaded the list. Choose Cancel, then Download this list, to keep a copy first.");
+  if (!confirm(ask)) return;
+  const shown = new Set(unsent.map(o => o.at + "|" + o.what)), now = (await meta.get("unsent")) || [];   // anything set aside since the page was drawn stays
+  await meta.set("unsent", now.filter(o => !shown.has(o.at + "|" + o.what))); await meta.set("unsentCleared", { at: new Date().toISOString(), by: byLine(), n: k });
+  S.unsentSaved = 0; toast(`Cleared ${k} set-aside entr${k === 1 ? "y" : "ies"}`); vOutbox();
 }
 
 /* ---------------- router ---------------- */

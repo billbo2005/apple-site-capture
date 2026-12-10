@@ -11,5 +11,5 @@ window.APP_CONFIG = {
   siteProgressFrom: 40001,                               // Site Progress numbers the rooms it adds from WTG-40001; the app never numbers its own items there
   photoToClose: false,                                   // true = a photo is needed before an activity can be closed (as in v1.0)
   sharedSignIns: ["projectappleprogress@projectcentralassurance.com"],   // sign-ins shared by several people: the app asks who is using the tablet each day and puts the name on every entry
-  version: "1.3.0"
+  version: "1.3.1"
 };
