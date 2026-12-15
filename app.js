@@ -281,6 +281,7 @@ function byLoc(loc) {
 function roomStats(loc) { let t = 0, c = 0, o = 0, sum = 0; for (const i of byLoc(loc)) if (counted(i)) { t++; sum += pctOf(i); if (i.ItemStatus === "Closed") c++; else o++; } return { t, c, o, p: t ? Math.round(sum / t) : 0, sum }; }
 function pending(rowKey) { return S.outbox.some(o => o.rowKey === rowKey); }
 const chev = '<svg class="chev" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+const scanI = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4"/><rect x="13" y="7" width="4" height="4"/><rect x="7" y="13" width="4" height="4"/><path d="M13 13h4v4h-4z" opacity=".5"/></svg>';
 const backI = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
 const camI = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>';
 
@@ -333,7 +334,8 @@ function vRooms() {
   let list = q ? rooms.filter(r => String(r.Room || "").toUpperCase().replace(/\./g, "").includes(q) || String(r.Title).toUpperCase().includes(q))
                : rooms.filter(r => r.Building === S.filter.b && r.Floor === S.filter.f);
   const zones = new Map(); list.forEach(r => { const z = q ? `${r.Building} · ${r.Floor}` : (r.Zone ? "Zone " + r.Zone : "No zone"); if (!zones.has(z)) zones.set(z, []); zones.get(z).push(r); });
-  let html = `<div class="lab">Building</div><div class="grid g4">${blds.map(b => `<button type="button" class="pick ${b === S.filter.b && !q ? "sel" : ""}" data-b="${esc(b)}">${esc(SHORT(b))}</button>`).join("")}</div>
+  let html = `<button type="button" class="big navy scanbtn" id="scanGo">${scanI} Scan room</button>
+    <div class="lab">Building</div><div class="grid g4">${blds.map(b => `<button type="button" class="pick ${b === S.filter.b && !q ? "sel" : ""}" data-b="${esc(b)}">${esc(SHORT(b))}</button>`).join("")}</div>
     <div class="lab">Floor</div><div class="grid g4">${floors.map(f => `<button type="button" class="pick ${f === S.filter.f && !q ? "sel" : ""}" data-f="${esc(f)}">${esc(f)}</button>`).join("")}</div>
     <label class="search"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="search" inputmode="search" placeholder="Type a room number, e.g. 053" aria-label="Search rooms" value="${esc(S.filter.q)}"></label>`;
@@ -352,6 +354,7 @@ function vRooms() {
   $("#view").innerHTML = html;
   $("#view").querySelectorAll("[data-b]").forEach(b => b.onclick = () => { S.filter = { b: b.dataset.b, f: null, q: "" }; meta.set("filter", S.filter); vRooms(); });
   $("#view").querySelectorAll("[data-f]").forEach(b => b.onclick = () => { S.filter.f = b.dataset.f; S.filter.q = ""; meta.set("filter", S.filter); vRooms(); });
+  $("#scanGo").onclick = scanRoom;
   const qi = $("#q"); qi.oninput = () => { S.filter.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { vRooms(); const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
 }
 
@@ -363,7 +366,7 @@ function vRoom(loc) {
   const discs = DISCS.filter(d => items.some(i => discOf(i) === d));
   let disc = S.roomDisc[loc]; if (!discs.includes(disc)) disc = discs[0];
   const shown = items.filter(i => discOf(i) === disc);
-  $("#view").innerHTML = `<a class="back" href="#/">${backI} ${esc(SHORT(r.Building))} · ${esc(r.Floor)} rooms</a>
+  $("#view").innerHTML = `<div class="roomtop"><a class="back" href="#/">${backI} ${esc(SHORT(r.Building))} · ${esc(r.Floor)} rooms</a><button type="button" class="scannext" id="scanNext">${scanI} Scan next room</button></div>
     <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap">
       <div><h1>${esc(r.Room)}</h1><div class="sub">${r.Zone ? "Zone " + esc(r.Zone) + " · " : ""}work owner ${esc(r.WorkOwner || "–")}</div></div>
       <div style="text-align:right"><div class="pct" style="font-size:30px">${s.p}%</div><div class="sub">room progress</div></div></div>
@@ -378,6 +381,7 @@ function vRoom(loc) {
       <span class="rowr"><b class="pct">${live ? pctTxt(p) : "–"}</b><span class="tag sm ${stc(i.ItemStatus)}">${esc(i.ItemStatus || "Open")}</span></span>${chev}</a>`; }).join("") || `<div class="empty">No activities.</div>`}</div>
     <div style="margin-top:14px"><a class="big line" href="#/add/${encodeURIComponent(loc)}">＋ Add another works to go item</a></div>`;
   $("#view").querySelectorAll("[data-p]").forEach(b => b.onclick = () => { S.roomDisc[loc] = b.dataset.p; vRoom(loc); });
+  $("#scanNext").onclick = scanRoom;
 }
 
 function photoPicker(holder, photos, existing) {
@@ -617,6 +621,76 @@ async function clearUnsent(unsent) {
   await meta.set("unsent", now.filter(o => !shown.has(o.at + "|" + o.what))); await meta.set("unsentCleared", { at: new Date().toISOString(), by: byLine(), n: k });
   S.unsentSaved = 0; toast(`Cleared ${k} set-aside entr${k === 1 ? "y" : "ies"}`); vOutbox();
 }
+
+/* ---------------- Scan room (v1.4.0) ----------------
+   Room tags printed from Site Progress hold "R:" and the room number (the first word of the room, e.g. R:A.GR.014). The camera is asked for only when Scan room is tapped,
+   frames are read here on the tablet (jsQR, kept with the app so it works with no signal), and the camera stops as soon as a tag is read or the page is left. */
+let jsqrP = null, SC = null;
+function loadJsQR() { if (!jsqrP) jsqrP = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/jsQR.js"; s.onload = res; s.onerror = () => { jsqrP = null; rej(new Error("The scanner did not load")); }; document.head.appendChild(s); }); return jsqrP; }
+const roomWord = r => String(r.Room || "").trim().split(/\s+/)[0].toUpperCase();
+function roomsForTag(code) {
+  const all = [...S.rooms.values()], exact = all.filter(r => roomWord(r) === code);
+  return exact.length ? exact : all.filter(r => roomWord(r).replace(/\./g, "") === code.replace(/\./g, ""));   // a room typed with or without its dots
+}
+function scanStop() {
+  if (!SC) return; const sc = SC; SC = null; clearTimeout(sc.t);
+  if (sc.stream) sc.stream.getTracks().forEach(t => t.stop());
+  sc.el.remove(); document.body.classList.remove("scanning");
+}
+function scanCamOff() { if (!SC) return; if (SC.stream) SC.stream.getTracks().forEach(t => t.stop()); SC.stream = null; SC.el.classList.add("camoff"); }
+function scanSay(html, kind) { if (!SC) return; const m = SC.el.querySelector("#scanSay"); m.className = "scansay" + (kind ? " " + kind : ""); m.innerHTML = html; }
+async function scanRoom() {
+  scanStop();
+  const el = document.createElement("div"); el.id = "scanner"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Scan a room tag");
+  el.innerHTML = `<div class="scanbox"><video id="scanVid" playsinline muted autoplay></video><div class="scanframe" aria-hidden="true"></div></div>
+    <div id="scanSay" class="scansay">Starting the camera…</div><div id="scanPick" class="scanpick"></div>
+    <button type="button" class="big line" id="scanCancel">Cancel</button>`;
+  document.body.appendChild(el); document.body.classList.add("scanning");
+  SC = { el, stream: null, t: 0, last: "" }; const me = SC;
+  el.querySelector("#scanCancel").onclick = scanStop;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return scanCamOff(), scanSay("This tablet's browser can't use the camera here. Find the room from the list or type its number in the search box.", "bad");
+  try { me.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); }
+  catch (e) {
+    if (SC !== me) return;
+    scanCamOff(); return scanSay(e && e.name === "NotAllowedError" ? "The camera isn't allowed for Site Capture. Tap Scan room again and choose Allow; if it doesn't ask, allow the camera for Safari (iPad) or Chrome (Android) in the tablet's Settings. You can still find the room from the list."
+      : e && e.name === "NotFoundError" ? "No camera was found on this tablet. Find the room from the list instead." : "The camera didn't start (" + esc(e && e.message || String(e)) + "). Find the room from the list instead.", "bad"); }
+  if (SC !== me) { me.stream.getTracks().forEach(t => t.stop()); return; }
+  try { await loadJsQR(); } catch (e) { scanStop(); return toast("The scanner didn't load. Open the app once with signal, then try again."); }
+  const v = el.querySelector("#scanVid"); v.srcObject = me.stream; try { await v.play(); } catch (e) { /* autoplay with muted video is allowed; frames are read either way */ }
+  scanSay("Point the camera at the room tag on the door frame.");
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  const tick = () => {
+    if (SC !== me) return;
+    if (v.readyState >= 2 && v.videoWidth) {
+      const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight)); cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+      cx.drawImage(v, 0, 0, cv.width, cv.height);
+      const img = cx.getImageData(0, 0, cv.width, cv.height), got = window.jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
+      if (got && got.data) { if (scanRead(got.data)) return; }
+    }
+    me.t = setTimeout(tick, 120);
+  };
+  tick();
+}
+function scanRead(text) {
+  const m = /^R:([A-Z0-9][A-Z0-9.\-\/]*)$/.exec(String(text).trim().toUpperCase());
+  if (!m) { if (SC.last !== text) { SC.last = text; scanSay("That code isn't a room tag. Point the camera at the room tag.", "warn"); } return false; }
+  const code = m[1], hits = roomsForTag(code);
+  if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) { /* no vibration on this tablet */ }
+  if (hits.length === 1) { scanStop(); location.hash = "#/room/" + encodeURIComponent(hits[0].Title); toast("Room " + hits[0].Room); return true; }
+  scanCamOff();
+  if (!hits.length) {
+    scanSay(`Room <b>${esc(code)}</b> isn't on this tablet's list. If it's new, open the app with signal so the list updates, or search for it.`, "bad");
+    SC.el.querySelector("#scanPick").innerHTML = `<button type="button" class="big amber" id="scanAgain">${scanI} Scan again</button>`;
+    SC.el.querySelector("#scanAgain").onclick = scanRoom; return true; }
+  hits.sort((a, b) => String(a.Room).localeCompare(String(b.Room)));
+  scanSay(`Room number <b>${esc(code)}</b> is shared by ${hits.length} rooms. Which one are you at?`);
+  const pk = SC.el.querySelector("#scanPick");
+  pk.innerHTML = hits.map(r => `<button type="button" class="big line" data-loc="${esc(r.Title)}">${esc(r.Room)}<span class="s">${esc(SHORT(r.Building))} · ${esc(r.Floor)}</span></button>`).join("");
+  pk.querySelectorAll("[data-loc]").forEach(b => b.onclick = () => { const loc = b.dataset.loc; scanStop(); location.hash = "#/room/" + encodeURIComponent(loc); });
+  return true;
+}
+window.addEventListener("hashchange", () => { if (SC) scanStop(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible" && SC) scanStop(); });
 
 /* ---------------- router ---------------- */
 function route() {
